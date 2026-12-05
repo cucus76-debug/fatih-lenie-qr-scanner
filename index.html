@@ -32,11 +32,16 @@
 let qrScanner=null, isRunning=false, sent=false;
 const params=new URLSearchParams(location.search);
 const nonce=params.get('nonce')||'';
+const returnUrl=params.get('return')||'';
+function validReturnUrl(){
+  try{const u=new URL(returnUrl);return u.protocol==='https:' && ['script.google.com','script.googleusercontent.com'].includes(u.hostname) && u.pathname.includes('/macros/');}
+  catch(e){return false;}
+}
 function showStatus(text,kind){const el=document.getElementById('status');el.textContent=text;el.className='notice '+(kind||'');}
 async function startCamera(){
   const btn=document.getElementById('startBtn');
   if(!nonce){showStatus('Sesi pemindai tidak lengkap. Tutup tab ini dan buka kembali dari aplikasi Check-in.','error');return;}
-  if(!window.opener || window.opener.closed){showStatus('Tab aplikasi Check-in tidak ditemukan. Tutup tab ini dan buka Scanner dari aplikasi Check-in.','error');return;}
+  if(!validReturnUrl()){showStatus('Sesi kembali ke aplikasi Check-in tidak lengkap. Tutup Scanner dan buka ulang melalui tombol di aplikasi Check-in.','error');return;}
   if(typeof Html5Qrcode==='undefined'){showStatus('Komponen pemindai gagal dimuat. Periksa koneksi internet, lalu muat ulang halaman.','error');return;}
   btn.disabled=true;btn.textContent='Mengaktifkan kamera…';
   try{
@@ -55,13 +60,34 @@ async function startCamera(){
   }
 }
 async function onDecoded(text){
-  if(sent)return;sent=true;showStatus('QR terbaca. Mengirim hasil ke aplikasi Check-in…','success');
+  if(sent)return;
+  sent=true;
+  showStatus('QR terbaca. Mengirim hasil ke aplikasi Check-in…','success');
   try{if(qrScanner&&isRunning){await qrScanner.stop();isRunning=false;}}catch(e){}
+  const payload={type:'FATIH_LENIE_QR_RESULT',nonce:nonce,text:String(text||'')};
+
+  // Jalur utama untuk browser yang masih mempertahankan hubungan antar-tab.
   try{
-    window.opener.postMessage({type:'FATIH_LENIE_QR_RESULT',nonce:nonce,text:String(text||'')},'*');
-    showStatus('Berhasil dikirim. Tab pemindai akan ditutup.','success');
-    setTimeout(()=>window.close(),500);
-  }catch(e){sent=false;showStatus('Hasil QR tidak dapat dikirim. Kembali ke aplikasi Check-in dan ulangi pemindaian.','error');}
+    if(window.opener && !window.opener.closed){
+      const targetOrigin=new URL(returnUrl).origin;
+      window.opener.postMessage(payload,targetOrigin);
+      showStatus('QR berhasil dikirim. Kembali ke tab Check-in.','success');
+      setTimeout(()=>window.close(),700);
+      return;
+    }
+  }catch(e){}
+
+  // Jalur cadangan untuk Chrome ponsel: kembali ke halaman Check-in
+  // dengan token pada URL fragment, bukan parameter server atau query log.
+  if(validReturnUrl()){
+    const back=new URL(returnUrl);
+    back.hash='qr='+encodeURIComponent(payload.text)+'&nonce='+encodeURIComponent(nonce);
+    showStatus('Mengembalikan hasil QR ke aplikasi Check-in…','success');
+    location.replace(back.toString());
+    return;
+  }
+  sent=false;
+  showStatus('QR terbaca, tetapi alamat kembali ke Check-in tidak valid. Tutup Scanner dan buka ulang dari aplikasi Check-in.','error');
 }
 window.addEventListener('beforeunload',()=>{if(qrScanner&&isRunning){qrScanner.stop().catch(()=>{});}});
 showStatus('Siap. Tekan Aktifkan Kamera untuk mulai memindai.','');
