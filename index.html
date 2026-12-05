@@ -61,33 +61,37 @@ async function startCamera(){
 }
 async function onDecoded(text){
   if(sent)return;
+  const decoded=String(text||'').trim();
+  if(!/^FLGUEST\|[A-Za-z0-9_-]{8,128}$/.test(decoded)){
+    showStatus('QR terbaca, tetapi formatnya bukan QR undangan Fatih & Lenie.','error');
+    return;
+  }
   sent=true;
   showStatus('QR terbaca. Mengirim hasil ke aplikasi Check-in…','success');
   try{if(qrScanner&&isRunning){await qrScanner.stop();isRunning=false;}}catch(e){}
-  const payload={type:'FATIH_LENIE_QR_RESULT',nonce:nonce,text:String(text||'')};
-
-  // Jalur utama untuk browser yang masih mempertahankan hubungan antar-tab.
   try{
-    if(window.opener && !window.opener.closed){
-      const targetOrigin=new URL(returnUrl).origin;
-      window.opener.postMessage(payload,targetOrigin);
-      showStatus('QR berhasil dikirim. Kembali ke tab Check-in.','success');
-      setTimeout(()=>window.close(),700);
-      return;
-    }
-  }catch(e){}
-
-  // Jalur cadangan untuk Chrome ponsel: kembali ke halaman Check-in
-  // dengan token pada URL fragment, bukan parameter server atau query log.
-  if(validReturnUrl()){
-    const back=new URL(returnUrl);
-    back.hash='qr='+encodeURIComponent(payload.text)+'&nonce='+encodeURIComponent(nonce);
-    showStatus('Mengembalikan hasil QR ke aplikasi Check-in…','success');
-    location.replace(back.toString());
-    return;
+    // Kirim lintas domain melalui form POST ke Web App. Hasil tidak ditaruh di URL.
+    const frame=document.createElement('iframe');
+    frame.name='fatihScanSubmitFrame';
+    frame.style.display='none';
+    document.body.appendChild(frame);
+    const form=document.createElement('form');
+    form.method='POST';
+    form.action=returnUrl;
+    form.target=frame.name;
+    form.style.display='none';
+    const fields={action:'submitScan',nonce:nonce,text:decoded};
+    Object.keys(fields).forEach(name=>{
+      const input=document.createElement('input');
+      input.type='hidden';input.name=name;input.value=fields[name];form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    form.submit();
+    showStatus('QR berhasil dikirim. Kembali ke tab aplikasi Check-in.','success');
+  }catch(err){
+    sent=false;
+    showStatus('QR terbaca, tetapi gagal dikirim. Silakan coba pindai ulang.','error');
   }
-  sent=false;
-  showStatus('QR terbaca, tetapi alamat kembali ke Check-in tidak valid. Tutup Scanner dan buka ulang dari aplikasi Check-in.','error');
 }
 window.addEventListener('beforeunload',()=>{if(qrScanner&&isRunning){qrScanner.stop().catch(()=>{});}});
 showStatus('Siap. Tekan Aktifkan Kamera untuk mulai memindai.','');
