@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17365d">
+  <title>Pemindai QR — Fatih &amp; Lenie</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#202b3c;font:15px Arial,sans-serif}
+    header{background:#17365d;color:#fff;padding:18px 20px}header h1{font-size:20px;margin:0 0 5px}header p{font-size:12px;margin:0;opacity:.9}
+    main{max-width:680px;margin:0 auto;padding:16px}.card{background:#fff;border:1px solid #e1e6ee;border-radius:14px;padding:16px;margin-bottom:12px}
+    #reader{width:100%;max-width:480px;margin:10px auto;overflow:hidden;border-radius:12px}button{border:0;border-radius:9px;padding:12px 16px;font-weight:700;cursor:pointer;background:#245c46;color:white;width:100%}
+    button:disabled{opacity:.55;cursor:wait}.muted{font-size:12px;color:#667386;line-height:1.55}.notice{padding:12px;border-radius:9px;margin-top:10px;line-height:1.5;background:#eaf2ff;color:#214b78}.error{background:#fff0ed;color:#923b2c}.success{background:#e9f7ef;color:#1e633c}
+    .hidden{display:none!important}.center{text-align:center}.mark{font-size:34px;margin:6px}
+  </style>
+</head>
+<body>
+<header><h1>Pemindai QR — Fatih &amp; Lenie</h1><p>13 Desember 2026 · Scanner khusus petugas</p></header>
+<main>
+  <section class="card">
+    <div class="center mark">▦</div>
+    <b>Arahkan kamera ke QR undangan</b>
+    <p class="muted">Pastikan QR tampil jelas pada layar ponsel tamu. Setelah terbaca, hasil akan dikirim kembali ke tab aplikasi Check-in.</p>
+    <div id="reader"></div>
+    <button id="startBtn" onclick="startCamera()">Aktifkan Kamera</button>
+    <div id="status" class="notice">Menyiapkan pemindai…</div>
+    <p class="muted">Jika diminta, izinkan akses kamera. Gunakan Chrome dan pastikan halaman dibuka melalui alamat HTTPS.</p>
+  </section>
+</main>
+<script>
+let qrScanner=null, isRunning=false, sent=false;
+const params=new URLSearchParams(location.search);
+const nonce=params.get('nonce')||'';
+function showStatus(text,kind){const el=document.getElementById('status');el.textContent=text;el.className='notice '+(kind||'');}
+async function startCamera(){
+  const btn=document.getElementById('startBtn');
+  if(!nonce){showStatus('Sesi pemindai tidak lengkap. Tutup tab ini dan buka kembali dari aplikasi Check-in.','error');return;}
+  if(!window.opener || window.opener.closed){showStatus('Tab aplikasi Check-in tidak ditemukan. Tutup tab ini dan buka Scanner dari aplikasi Check-in.','error');return;}
+  if(typeof Html5Qrcode==='undefined'){showStatus('Komponen pemindai gagal dimuat. Periksa koneksi internet, lalu muat ulang halaman.','error');return;}
+  btn.disabled=true;btn.textContent='Mengaktifkan kamera…';
+  try{
+    if(!qrScanner) qrScanner=new Html5Qrcode('reader');
+    await qrScanner.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:250},aspectRatio:1.0},onDecoded,()=>{});
+    isRunning=true;showStatus('Kamera aktif. Arahkan ke QR undangan.','success');
+    btn.textContent='Kamera Aktif';
+  }catch(err){
+    btn.disabled=false;btn.textContent='Coba Aktifkan Kamera Lagi';
+    const name=err && err.name ? err.name : '';
+    let message='Kamera belum dapat dibuka. Pastikan izin kamera di Chrome aktif dan kamera tidak sedang digunakan aplikasi lain.';
+    if(name==='NotAllowedError'||String(err).includes('Permission')) message='Akses kamera ditolak oleh browser. Periksa izin Kamera untuk situs GitHub Pages ini, lalu coba lagi.';
+    else if(name==='NotFoundError'||String(err).includes('NotFound')) message='Kamera tidak ditemukan pada perangkat ini.';
+    else if(name==='NotReadableError') message='Kamera sedang digunakan aplikasi lain. Tutup aplikasi kamera lain, lalu coba lagi.';
+    showStatus(message+' ('+(name||'kesalahan kamera')+')','error');
+  }
+}
+async function onDecoded(text){
+  if(sent)return;sent=true;showStatus('QR terbaca. Mengirim hasil ke aplikasi Check-in…','success');
+  try{if(qrScanner&&isRunning){await qrScanner.stop();isRunning=false;}}catch(e){}
+  try{
+    window.opener.postMessage({type:'FATIH_LENIE_QR_RESULT',nonce:nonce,text:String(text||'')},'*');
+    showStatus('Berhasil dikirim. Tab pemindai akan ditutup.','success');
+    setTimeout(()=>window.close(),500);
+  }catch(e){sent=false;showStatus('Hasil QR tidak dapat dikirim. Kembali ke aplikasi Check-in dan ulangi pemindaian.','error');}
+}
+window.addEventListener('beforeunload',()=>{if(qrScanner&&isRunning){qrScanner.stop().catch(()=>{});}});
+showStatus('Siap. Tekan Aktifkan Kamera untuk mulai memindai.','');
+</script>
+</body>
+</html>
